@@ -1,0 +1,85 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+	"url-shortener/internal/model"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type PostgresURLStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresURLStore(ctx context.Context, connString string) (*PostgresURLStore, error) {
+	pool, err := pgxpool.New(ctx, connString)
+	if err != nil {
+		return nil, err
+	}
+
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	return &PostgresURLStore{pool: pool}, nil
+}
+
+func (s *PostgresURLStore) Close() {
+	s.pool.Close()
+}
+
+func (s *PostgresURLStore) GetByCode(ctx context.Context, code string) (model.URL, bool, error) {
+	const q = `
+		SELECT short_code, long_url, clicks, created_at
+		FROM urls
+		WHERE short_code = $1
+	`
+
+	var item model.URL
+	err := s.pool.QueryRow(ctx, q, code).Scan(
+		&item.ShortCode,
+		&item.LongURL,
+		&item.Clicks,
+		&item.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.URL{}, false, nil
+		}
+		return model.URL{}, false, err
+	}
+
+	return item, true, nil
+}
+
+func (s *PostgresURLStore) IncrementClicks(ctx context.Context, code string) (model.URL, bool, error) {
+	const q = `
+		UPDATE urls
+		SET clicks = clicks + 1
+		WHERE short_code = $1
+		RETURNING short_code, long_url, clicks, created_at
+	`
+
+	var item model.URL
+	err := s.pool.QueryRow(ctx, q, code).Scan(
+		&item.ShortCode,
+		&item.LongURL,
+		&item.Clicks,
+		&item.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.URL{}, false, nil
+		}
+		return model.URL{}, false, err
+	}
+
+	return item, true, nil
+}

@@ -1,0 +1,22 @@
+# Environment variables
+.env
+.env.*
+
+# Build outputs
+bin/
+url-shortener
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go test / coverage
+*.test
+*.out
+coverage.*
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

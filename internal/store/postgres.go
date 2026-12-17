@@ -5,8 +5,10 @@ import (
 	"errors"
 	"time"
 	"url-shortener/internal/model"
+	"url-shortener/internal/service"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -82,4 +84,22 @@ func (s *PostgresURLStore) IncrementClicks(ctx context.Context, code string) (mo
 	}
 
 	return item, true, nil
+}
+
+func (s *PostgresURLStore) Create(ctx context.Context, item model.URL) error {
+	const q = `
+		INSERT INTO urls (short_code, long_url, clicks, created_at)
+		VALUES ($1, $2, $3, $4)
+	`
+
+	_, err := s.pool.Exec(ctx, q, item.ShortCode, item.LongURL, item.Clicks, item.CreatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return service.ErrCodeTaken
+		}
+		return err
+	}
+
+	return nil
 }

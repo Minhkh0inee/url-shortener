@@ -8,29 +8,33 @@ import (
 	"url-shortener/internal/handler"
 	"url-shortener/internal/logger"
 	"url-shortener/internal/routes"
+	"url-shortener/internal/service"
 	"url-shortener/internal/store"
+	"url-shortener/pkg/config"
 )
 
 func main() {
 	logger.InitLogger()
-	dbURL := os.Getenv("DATABASE_URL")
 
-	if dbURL == "" {
-		slog.Error("DATABASE_URL is required")
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
+
 	ctx := context.Background()
-	pgStore, err := store.NewPostgresURLStore(ctx, dbURL)
+	pgStore, err := store.NewPostgresURLStore(ctx, cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("failed to connect to neon postgres", "error", err)
 		os.Exit(1)
 	}
 	defer pgStore.Close()
-	slog.Info("connected to neon postgres")
-	urlHandler := handler.NewURLHandler(pgStore)
+
+	urlSvc := service.NewURLService(pgStore, cfg.BaseURL)
+	urlHandler := handler.NewURLHandler(urlSvc)
 	mux := routes.NewRouter(urlHandler)
 
-	addr := ":8080"
+	addr := ":" + cfg.Port
 	slog.Info("server starting", "addr", addr)
 
 	if err := http.ListenAndServe(addr, logger.LoggingMiddleware(mux)); err != nil {

@@ -2,50 +2,77 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"url-shortener/internal/model"
-	"url-shortener/internal/store"
+	"url-shortener/internal/service"
 )
 
 type URLHandler struct {
-	store *store.PostgresURLStore
+	svc *service.URLService
 }
 
-func NewURLHandler(s *store.PostgresURLStore) *URLHandler {
-	return &URLHandler{store: s}
+func NewURLHandler(svc *service.URLService) *URLHandler {
+	return &URLHandler{svc: svc}
 }
 
 func GetUrlHello(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "hello")
+	fmt.Fprint(w, "hello")
+}
+
+func (h *URLHandler) CreateShortURL(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	defer r.Body.Close()
+
+	var req model.ShortenRequest
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "invalid json body", http.StatusBadRequest)
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		http.Error(w, "body must contain a single JSON object", http.StatusBadRequest)
+		return
+	}
+
+	resp, err := h.svc.CreateShortURL(r.Context(), req.LongURL)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidURL) {
+			http.Error(w, "invalid long_url", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func (h *URLHandler) GetByShortCode(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(r.PathValue("short_code"))
-
 	if code == "" {
 		http.Error(w, "missing short_code", http.StatusBadRequest)
 		return
 	}
 
-	item, ok, err := h.store.IncrementClicks(r.Context(), code)
+	item, err := h.svc.ResolveForRedirect(r.Context(), code)
 	if err != nil {
-		http.Error(w, "database error", http.StatusInternalServerError)
-		return
-	}
-	if !ok {
-		http.Error(w, "short_code not found", http.StatusNotFound)
+		if errors.Is(err, service.ErrNotFound) {
+			http.Error(w, "short_code not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	http.Redirect(w, r, item.LongURL, http.StatusFound)
-
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "code: %s", code)
 }
 
 func (h *URLHandler) GetURLStats(w http.ResponseWriter, r *http.Request) {
@@ -55,20 +82,14 @@ func (h *URLHandler) GetURLStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, ok, err := h.store.GetByCode(r.Context(), code)
+	resp, err := h.svc.GetStats(r.Context(), code)
 	if err != nil {
-		http.Error(w, "database error", http.StatusInternalServerError)
+		if errors.Is(err, service.ErrNotFound) {
+			http.Error(w, "short_code not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
-	}
-	if !ok {
-		http.Error(w, "short_code not found", http.StatusNotFound)
-		return
-	}
-
-	resp := model.URLStatsResponse{
-		ShortCode: item.ShortCode,
-		LongURL:   item.LongURL,
-		Clicks:    item.Clicks,
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

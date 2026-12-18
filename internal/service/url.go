@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -27,19 +28,26 @@ type URLRepository interface {
 }
 
 type URLService struct {
-	repo    URLRepository
-	baseURL string
+	repo       URLRepository
+	baseURL    string
+	httpClient *http.Client
 }
 
 func NewURLService(repo URLRepository, baseURL string) *URLService {
 	return &URLService{
-		repo:    repo,
-		baseURL: strings.TrimRight(baseURL, "/"),
+		repo:       repo,
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		httpClient: NewSafeHTTPClient(5*time.Second, 5),
 	}
 }
 
 func (s *URLService) CreateShortURL(ctx context.Context, rawURL string) (model.ShortenResponse, error) {
 	cleaned := strings.TrimSpace(rawURL)
+
+	if _, err := SafeGet(ctx, s.httpClient, cleaned, 1024); err != nil {
+		return model.ShortenResponse{}, ErrInvalidURL
+	}
+
 	parsed, err := url.ParseRequestURI(cleaned)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return model.ShortenResponse{}, ErrInvalidURL

@@ -34,7 +34,15 @@ func main() {
 	}
 	defer pgStore.Close()
 
-	urlSvc := service.NewURLService(pgStore, cfg.BaseURL)
+	redisClient, err := store.NewRedisClient(ctx, cfg.UpstashRedisURL)
+	if err != nil {
+		slog.Error("failed to connect to upstash redis", "error", err)
+		os.Exit(1)
+	}
+	defer redisClient.Close()
+
+	cachedStore := store.NewCachedURLStore(pgStore, redisClient, 24*time.Hour)
+	urlSvc := service.NewURLService(cachedStore, cfg.BaseURL)
 	urlHandler := handler.NewURLHandler(urlSvc)
 	healthHandler := handler.NewHealthHandler(pgStore)
 	mux := routes.NewRouter(urlHandler, healthHandler)

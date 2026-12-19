@@ -6,20 +6,26 @@ import (
 )
 
 type Config struct {
-	Port        string
-	DatabaseURL string
-	BaseURL     string
+	Port            string
+	DatabaseURL     string
+	BaseURL         string
+	UpstashRedisURL string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		Port:        getEnv("PORT", "8080"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		BaseURL:     getEnv("BASE_URL", "http://localhost:8080"),
+		Port:            getEnv("PORT", "8080"),
+		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		BaseURL:         getEnv("BASE_URL", "http://localhost:8080"),
+		UpstashRedisURL: os.Getenv("REDIS_URL"),
 	}
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if cfg.UpstashRedisURL == "" {
+		return Config{}, fmt.Errorf("REDIS_URL is required")
 	}
 
 	return cfg, nil

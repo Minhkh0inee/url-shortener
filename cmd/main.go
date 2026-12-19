@@ -37,7 +37,11 @@ func main() {
 	addr := ":" + cfg.Port
 	slog.Info("server starting", "addr", addr)
 
-	if err := http.ListenAndServe(addr, logger.LoggingMiddleware(mux)); err != nil {
+	httpHandler := logger.RequestIDMiddleware(
+		logger.LoggingMiddleware(mux),
+	)
+
+	if err := http.ListenAndServe(addr, httpHandler); err != nil {
 		slog.Error("server failed to start", "error", err)
 		os.Exit(1)
 	}

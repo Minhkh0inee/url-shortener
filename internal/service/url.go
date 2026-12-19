@@ -10,13 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	apperror "url-shortener/internal/errors"
 	"url-shortener/internal/model"
-)
-
-var (
-	ErrInvalidURL = errors.New("invalid url")
-	ErrNotFound   = errors.New("short code not found")
-	ErrCodeTaken  = errors.New("short code already exists")
 )
 
 const base62Chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -44,20 +39,35 @@ func NewURLService(repo URLRepository, baseURL string) *URLService {
 func (s *URLService) CreateShortURL(ctx context.Context, rawURL string) (model.ShortenResponse, error) {
 	cleaned := strings.TrimSpace(rawURL)
 
-	if _, err := SafeGet(ctx, s.httpClient, cleaned, 1024); err != nil {
-		return model.ShortenResponse{}, ErrInvalidURL
-	}
-
 	parsed, err := url.ParseRequestURI(cleaned)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return model.ShortenResponse{}, ErrInvalidURL
+		return model.ShortenResponse{}, &apperror.AppError{
+			Code:       "INVALID_URL",
+			ClientMsg:  "invalid format",
+			HTTPStatus: http.StatusBadRequest,
+			Err:        err,
+		}
+	}
+
+	if _, err := SafeGet(ctx, s.httpClient, cleaned, 1024); err != nil {
+		return model.ShortenResponse{}, &apperror.AppError{
+			Code:       "INVALID_URL",
+			ClientMsg:  "invalid or blocked long_url",
+			HTTPStatus: http.StatusBadRequest,
+			Err:        err,
+		}
 	}
 
 	const maxRetries = 5
 	for i := 0; i < maxRetries; i++ {
 		code, err := generateBase62Code(7)
 		if err != nil {
-			return model.ShortenResponse{}, err
+			return model.ShortenResponse{}, &apperror.AppError{
+				Code:       "INTERNAL_ERROR",
+				ClientMsg:  "internal server error",
+				HTTPStatus: http.StatusInternalServerError,
+				Err:        err,
+			}
 		}
 
 		record := model.URL{
@@ -75,21 +85,41 @@ func (s *URLService) CreateShortURL(ctx context.Context, rawURL string) (model.S
 			}, nil
 		}
 
-		if !errors.Is(err, ErrCodeTaken) {
-			return model.ShortenResponse{}, err
+		if !errors.Is(err, apperror.ErrCodeTaken) {
+			return model.ShortenResponse{}, &apperror.AppError{
+				Code:       "INTERNAL_ERROR",
+				ClientMsg:  "internal server error",
+				HTTPStatus: http.StatusInternalServerError,
+				Err:        err,
+			}
 		}
 	}
 
-	return model.ShortenResponse{}, fmt.Errorf("failed to generate unique short code after %d attempts", maxRetries)
+	return model.ShortenResponse{}, &apperror.AppError{
+		Code:       "INTERNAL_ERROR",
+		ClientMsg:  "internal server error",
+		HTTPStatus: http.StatusInternalServerError,
+		Err:        fmt.Errorf("failed to generate unique short code after %d attempts", maxRetries),
+	}
 }
 
 func (s *URLService) ResolveForRedirect(ctx context.Context, code string) (model.URL, error) {
 	item, ok, err := s.repo.IncrementClicks(ctx, code)
 	if err != nil {
-		return model.URL{}, err
+		return model.URL{}, &apperror.AppError{
+			Code:       "INTERNAL_ERROR",
+			ClientMsg:  "internal server error",
+			HTTPStatus: http.StatusInternalServerError,
+			Err:        err,
+		}
 	}
 	if !ok {
-		return model.URL{}, ErrNotFound
+		return model.URL{}, &apperror.AppError{
+			Code:       "NOT_FOUND",
+			ClientMsg:  "short_code not found",
+			HTTPStatus: http.StatusNotFound,
+			Err:        apperror.ErrNotFound,
+		}
 	}
 	return item, nil
 }
@@ -97,10 +127,20 @@ func (s *URLService) ResolveForRedirect(ctx context.Context, code string) (model
 func (s *URLService) GetStats(ctx context.Context, code string) (model.URLStatsResponse, error) {
 	item, ok, err := s.repo.GetByCode(ctx, code)
 	if err != nil {
-		return model.URLStatsResponse{}, err
+		return model.URLStatsResponse{}, &apperror.AppError{
+			Code:       "INTERNAL_ERROR",
+			ClientMsg:  "internal server error",
+			HTTPStatus: http.StatusInternalServerError,
+			Err:        err,
+		}
 	}
 	if !ok {
-		return model.URLStatsResponse{}, ErrNotFound
+		return model.URLStatsResponse{}, &apperror.AppError{
+			Code:       "NOT_FOUND",
+			ClientMsg:  "short_code not found",
+			HTTPStatus: http.StatusNotFound,
+			Err:        apperror.ErrNotFound,
+		}
 	}
 
 	return model.URLStatsResponse{

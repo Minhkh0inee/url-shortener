@@ -1,4 +1,4 @@
-.PHONY: help run build test tidy add up down
+.PHONY: help run build test test-cover tidy add up down
 
 APP_NAME := url-shortener
 CMD_PATH := ./cmd
@@ -16,6 +16,7 @@ help:
 	@echo "  make build            Build binary vào $(BIN_DIR)/$(APP_NAME)"
 	@echo "  make add PKG=<path>   Thêm package mới và dọn dẹp go.mod/go.sum"
 	@echo "  make test             Chạy toàn bộ unit/integration test"
+	@echo "  make test-cover       Chạy test kèm race detector và coverage"
 	@echo "  make tidy             Đồng bộ và dọn dẹp go.mod / go.sum"
 	@echo "  make up               Bật DB & Redis bằng Docker Compose"
 	@echo "  make down             Tắt DB & Redis"
@@ -38,6 +39,9 @@ add:
 
 test:
 	go test -v ./...
+
+test-cover:
+	go test -race -cover ./...
 
 tidy:
 	go mod tidy

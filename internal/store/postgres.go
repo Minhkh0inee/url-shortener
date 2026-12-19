@@ -5,11 +5,12 @@ import (
 	"errors"
 	"time"
 	"url-shortener/internal/model"
-	"url-shortener/internal/service"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	apperror "url-shortener/internal/errors"
 )
 
 type PostgresURLStore struct {
@@ -53,7 +54,7 @@ func (s *PostgresURLStore) GetByCode(ctx context.Context, code string) (model.UR
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return model.URL{}, false, nil
+			return model.URL{}, false, apperror.ErrNotFound
 		}
 		return model.URL{}, false, err
 	}
@@ -78,7 +79,7 @@ func (s *PostgresURLStore) IncrementClicks(ctx context.Context, code string) (mo
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return model.URL{}, false, nil
+			return model.URL{}, false, apperror.ErrNotFound
 		}
 		return model.URL{}, false, err
 	}
@@ -96,7 +97,7 @@ func (s *PostgresURLStore) Create(ctx context.Context, item model.URL) error {
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return service.ErrCodeTaken
+			return apperror.ErrConflict
 		}
 		return err
 	}

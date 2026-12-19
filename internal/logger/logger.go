@@ -9,12 +9,28 @@ import (
 
 type responseWriter struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (rw *responseWriter) WriteHeader(code int) {
+	if rw.wroteHeader {
+		return
+	}
 	rw.status = code
+	rw.wroteHeader = true
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *responseWriter) Write(b []byte) (int, error) {
+	if !rw.wroteHeader {
+		rw.WriteHeader(http.StatusOK)
+	}
+	return rw.ResponseWriter.Write(b)
+}
+
+func (rw *responseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
 }
 
 func InitLogger() *slog.Logger {
@@ -29,23 +45,62 @@ func InitLogger() *slog.Logger {
 func LoggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		ctx := r.Context()
 
-		// Bọc ResponseWriter để bắt status code
 		wrapped := &responseWriter{
 			ResponseWriter: w,
 			status:         http.StatusOK,
 		}
 
-		// Cho request đi tiếp vào handler chính
-		next.ServeHTTP(wrapped, r)
+		panicked := true
+		defer func() {
+			duration := time.Since(start)
 
-		// Log sau khi xử lý xong
-		slog.Info("incoming request",
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", wrapped.status,
-			"duration", time.Since(start).String(),
-			"remote_addr", r.RemoteAddr,
-		)
+			if panicked {
+				slog.ErrorContext(ctx, "request panicked",
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.Int("status", http.StatusInternalServerError),
+					slog.Duration("duration", duration),
+					slog.String("remote_addr", r.RemoteAddr),
+				)
+				return
+			}
+
+			reqID := RequestIDFromContext(ctx)
+
+			switch {
+			case wrapped.status >= http.StatusInternalServerError:
+				slog.ErrorContext(ctx, "incoming request",
+					slog.String("request_id", reqID),
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.Int("status", wrapped.status),
+					slog.Duration("duration", duration),
+					slog.String("remote_addr", r.RemoteAddr),
+				)
+			case wrapped.status >= http.StatusBadRequest:
+				slog.WarnContext(ctx, "incoming request",
+					slog.String("request_id", reqID),
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.Int("status", wrapped.status),
+					slog.Duration("duration", duration),
+					slog.String("remote_addr", r.RemoteAddr),
+				)
+			default:
+				slog.InfoContext(ctx, "incoming request",
+					slog.String("request_id", reqID),
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.Int("status", wrapped.status),
+					slog.Duration("duration", duration),
+					slog.String("remote_addr", r.RemoteAddr),
+				)
+			}
+		}()
+
+		next.ServeHTTP(wrapped, r)
+		panicked = false
 	})
 }

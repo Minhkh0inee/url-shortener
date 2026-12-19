@@ -38,6 +38,12 @@ func (s *PostgresURLStore) Close() {
 	s.pool.Close()
 }
 
+func (s *PostgresURLStore) Ping(ctx context.Context) error {
+	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.pool.Ping(pingCtx)
+}
+
 func (s *PostgresURLStore) GetByCode(ctx context.Context, code string) (model.URL, bool, error) {
 	const q = `
 		SELECT short_code, long_url, clicks, created_at

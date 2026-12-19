@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/logger"
 	"url-shortener/internal/routes"
@@ -32,7 +36,8 @@ func main() {
 
 	urlSvc := service.NewURLService(pgStore, cfg.BaseURL)
 	urlHandler := handler.NewURLHandler(urlSvc)
-	mux := routes.NewRouter(urlHandler)
+	healthHandler := handler.NewHealthHandler(pgStore)
+	mux := routes.NewRouter(urlHandler, healthHandler)
 
 	addr := ":" + cfg.Port
 	slog.Info("server starting", "addr", addr)
@@ -41,8 +46,44 @@ func main() {
 		logger.LoggingMiddleware(mux),
 	)
 
-	if err := http.ListenAndServe(addr, httpHandler); err != nil {
-		slog.Error("server failed to start", "error", err)
-		os.Exit(1)
+	signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           httpHandler,
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case <-signalCtx.Done():
+		slog.Info("shutdown signal received")
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("server failed", "error", err)
+			return
+		}
+		slog.Info("server stopped")
+		return
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		slog.Error("graceful shutdown failed", "error", err)
+		if closeErr := srv.Close(); closeErr != nil {
+			slog.Error("forced server close failed", "error", closeErr)
+		}
+		return
+	}
+
+	slog.Info("server stopped cleanly")
 }

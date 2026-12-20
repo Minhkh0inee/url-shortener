@@ -1,4 +1,4 @@
-.PHONY: help run build test test-cover tidy add up down
+.PHONY: help run build test test-cover tidy add up down web-dev web-build
 
 APP_NAME := url-shortener
 CMD_PATH := ./cmd
@@ -51,3 +51,9 @@ up:
 
 down:
 	docker compose down
+
+web-dev:
+	npm --prefix frontend run dev
+
+web-build:
+	npm --prefix frontend run build

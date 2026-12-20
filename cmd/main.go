@@ -11,6 +11,7 @@ import (
 	"time"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/logger"
+	"url-shortener/internal/ratelimit"
 	"url-shortener/internal/routes"
 	"url-shortener/internal/service"
 	"url-shortener/internal/store"
@@ -45,7 +46,16 @@ func main() {
 	urlSvc := service.NewURLService(cachedStore, cfg.BaseURL)
 	urlHandler := handler.NewURLHandler(urlSvc)
 	healthHandler := handler.NewHealthHandler(pgStore)
-	mux := routes.NewRouter(urlHandler, healthHandler)
+	createLimiter := ratelimit.NewRedisFixedWindow(
+		redisClient,
+		20,
+		time.Minute,
+		200*time.Millisecond,
+	)
+	mux := routes.NewRouter(urlHandler, healthHandler, routes.Config{
+		CreateLimiter: createLimiter,
+		TrustProxy:    false,
+	})
 
 	addr := ":" + cfg.Port
 	slog.Info("server starting", "addr", addr)

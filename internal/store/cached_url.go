@@ -10,17 +10,28 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const (
+	negativeCacheSentinel = "__NOT_FOUND__"
+	defaultNegativeTTL    = 5 * time.Minute
+)
+
 type CachedURLStore struct {
-	primary service.URLRepository
-	rdb     *redis.Client
-	ttl     time.Duration
+	primary     service.URLRepository
+	rdb         *redis.Client
+	ttl         time.Duration
+	negativeTTL time.Duration
 }
 
 func NewCachedURLStore(primary service.URLRepository, rdb *redis.Client, ttl time.Duration) *CachedURLStore {
+	negTTL := defaultNegativeTTL
+	if ttl > 0 && ttl < negTTL {
+		negTTL = ttl
+	}
 	return &CachedURLStore{
-		primary: primary,
-		rdb:     rdb,
-		ttl:     ttl,
+		primary:     primary,
+		rdb:         rdb,
+		ttl:         ttl,
+		negativeTTL: negTTL,
 	}
 }
 
@@ -49,25 +60,38 @@ func (s *CachedURLStore) GetByCode(ctx context.Context, code string) (model.URL,
 func (s *CachedURLStore) IncrementClicks(ctx context.Context, code string) (model.URL, bool, error) {
 	if s.rdb != nil {
 		longURL, err := s.rdb.Get(ctx, cacheKey(code)).Result()
-		if err == nil && longURL != "" {
-			go func() {
-				bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				defer cancel()
-				if _, _, err := s.primary.IncrementClicks(bgCtx, code); err != nil {
-					slog.Warn("failed to increment clicks in postgres", "short_code", code, "error", err)
-				}
-			}()
+		if err == nil {
+			if longURL == negativeCacheSentinel {
+				return model.URL{}, false, nil
+			}
+			if longURL != "" {
+				go func() {
+					bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					defer cancel()
+					if _, _, err := s.primary.IncrementClicks(bgCtx, code); err != nil {
+						slog.Warn("failed to increment clicks in postgres", "short_code", code, "error", err)
+					}
+				}()
 
-			return model.URL{
-				ShortCode: code,
-				LongURL:   longURL,
-			}, true, nil
+				return model.URL{
+					ShortCode: code,
+					LongURL:   longURL,
+				}, true, nil
+			}
 		}
 	}
 
 	item, ok, err := s.primary.IncrementClicks(ctx, code)
-	if err != nil || !ok {
+	if err != nil {
 		return item, ok, err
+	}
+	if !ok {
+		if s.rdb != nil {
+			if err := s.rdb.Set(ctx, cacheKey(code), negativeCacheSentinel, s.negativeTTL).Err(); err != nil {
+				slog.Warn("failed to set negative redis cache", "short_code", code, "error", err)
+			}
+		}
+		return item, false, nil
 	}
 
 	if s.rdb != nil {

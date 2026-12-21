@@ -19,7 +19,7 @@ Frontend (`frontend/`, Vite + React + TS):
 - `make web-build` or `npm --prefix frontend run build` — typecheck (`tsc -b`) + build
 - `npm --prefix frontend run lint` — ESLint
 
-Required env vars (see `.env`, loaded automatically by the Makefile): `DATABASE_URL`, `REDIS_URL`, `BASE_URL` (optional, defaults to `http://localhost:8080`), `PORT` (optional, defaults to `8080`), `TRUST_PROXY` (optional, `true` on Railway). `config.Load()` fails fast if `DATABASE_URL` or `REDIS_URL` is missing.
+Required env vars (see `.env`, loaded automatically by the Makefile): `DATABASE_URL`, `REDIS_URL`, `BASE_URL` (optional, defaults to `http://localhost:8080`), `PORT` (optional, defaults to `8080`), `TRUST_PROXY` (optional, `true` on Railway), `CORS_ORIGIN` (optional, the frontend's origin, e.g. `https://app.example.com`). `config.Load()` fails fast if `DATABASE_URL` or `REDIS_URL` is missing.
 
 ## Architecture
 
@@ -45,4 +45,4 @@ Standard layered Go service: `cmd/main.go` wires everything (Postgres pool → R
 
 - **`pkg/config`** — flat `Config` struct read once at startup from env vars; no hot-reload, no secrets manager integration.
 
-The frontend (`frontend/`) is a separate Vite + React 19 + TypeScript + Tailwind v4 app using shadcn/ui-style components under `src/components/ui/` and a `cn()` helper in `src/lib/utils.ts`; it is not yet wired to call the backend API.
+The frontend (`frontend/`) is a separate Vite + React 19 + TypeScript + Tailwind v4 app using shadcn/ui-style components under `src/components/ui/` and a `cn()` helper in `src/lib/utils.ts`; it calls the backend through `src/lib/api.ts` (Vite dev proxy locally, `VITE_API_BASE_URL` in production).

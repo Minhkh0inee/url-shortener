@@ -11,6 +11,7 @@ import (
 	"time"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/logger"
+	"url-shortener/internal/middleware"
 	"url-shortener/internal/ratelimit"
 	"url-shortener/internal/routes"
 	"url-shortener/internal/service"
@@ -61,7 +62,7 @@ func main() {
 	slog.Info("server starting", "addr", addr)
 
 	httpHandler := logger.RequestIDMiddleware(
-		logger.LoggingMiddleware(mux),
+		logger.LoggingMiddleware(middleware.CORS(cfg.CORSOrigin, mux)),
 	)
 
 	signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)

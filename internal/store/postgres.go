@@ -65,7 +65,8 @@ func (s *PostgresURLStore) GetByLongURL(ctx context.Context, longURL string) (mo
 }
 
 func (s *PostgresURLStore) Ping(ctx context.Context) error {
-	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// 10s so a Neon cold start (~7s) does not report the database as down
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return s.pool.Ping(pingCtx)
 }

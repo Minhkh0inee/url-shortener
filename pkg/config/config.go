@@ -11,6 +11,7 @@ type Config struct {
 	BaseURL         string
 	UpstashRedisURL string
 	TrustProxy      bool
+	CORSOrigin      string
 }
 
 func Load() (Config, error) {
@@ -20,6 +21,7 @@ func Load() (Config, error) {
 		BaseURL:         getEnv("BASE_URL", "http://localhost:8080"),
 		UpstashRedisURL: os.Getenv("REDIS_URL"),
 		TrustProxy:      os.Getenv("TRUST_PROXY") == "true",
+		CORSOrigin:      os.Getenv("CORS_ORIGIN"),
 	}
 
 	if cfg.DatabaseURL == "" {

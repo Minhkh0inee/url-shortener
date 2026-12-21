@@ -34,18 +34,20 @@ The backend is layered: `handler` → `service` → `store`. The cached store wr
 
 ## Run locally
 
-You need Go 1.26, Node 22, a PostgreSQL database and a Redis instance.
+You need Go 1.26, Node 22 and Docker.
 
-1. Create the table: `psql "$DATABASE_URL" -f db/schema.sql`
+1. Start PostgreSQL and Redis: `make up` (the table is created on first start)
 2. Create `.env` in the repository root:
 
    ```
-   DATABASE_URL=postgresql://user:password@host/db
-   REDIS_URL=redis://localhost:6379
+   DATABASE_URL=postgresql://shortener:shortener@localhost:5433/shortener?sslmode=disable
+   REDIS_URL=redis://localhost:6380
    ```
 
 3. Start the API: `make run`
 4. In a second terminal: `npm --prefix frontend ci && make web-dev`
+
+`make down` stops the containers. To use hosted services instead, put their URLs in `.env` and run `db/schema.sql` against the database once.
 
 ## Configuration
 

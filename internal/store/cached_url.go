@@ -39,6 +39,10 @@ func cacheKey(code string) string {
 	return "url:" + code
 }
 
+func longKey(longURL string) string {
+	return "longurl:" + longURL
+}
+
 func (s *CachedURLStore) Create(ctx context.Context, item model.URL) error {
 	if err := s.primary.Create(ctx, item); err != nil {
 		return err
@@ -50,11 +54,27 @@ func (s *CachedURLStore) Create(ctx context.Context, item model.URL) error {
 		}
 	}
 
+	if s.rdb != nil {
+		if err := s.rdb.Set(ctx, longKey(item.LongURL), item.ShortCode, s.ttl).Err(); err != nil {
+			slog.Warn("failed to warm reverse redis cache", "short_code", item.ShortCode, "error", err)
+		}
+	}
+
 	return nil
 }
 
 func (s *CachedURLStore) GetByCode(ctx context.Context, code string) (model.URL, bool, error) {
 	return s.primary.GetByCode(ctx, code)
+}
+
+func (s *CachedURLStore) GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error) {
+	if s.rdb != nil {
+		code, err := s.rdb.Get(ctx, longKey(longURL)).Result()
+		if err == nil && code != "" {
+			return model.URL{ShortCode: code, LongURL: longURL}, true, nil
+		}
+	}
+	return s.primary.GetByLongURL(ctx, longURL)
 }
 
 func (s *CachedURLStore) IncrementClicks(ctx context.Context, code string) (model.URL, bool, error) {

@@ -266,6 +266,18 @@ func (s *stubPrimaryStore) GetByCode(ctx context.Context, code string) (model.UR
 	return item, ok, nil
 }
 
+func (s *stubPrimaryStore) GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error) {
+	s.getCalls.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.items {
+		if item.LongURL == longURL {
+			return item, true, nil
+		}
+	}
+	return model.URL{}, false, nil
+}
+
 func (s *stubPrimaryStore) IncrementClicks(ctx context.Context, code string) (model.URL, bool, error) {
 	s.incrementCalls.Add(1)
 	if s.dbDelay > 0 {
@@ -490,5 +502,39 @@ func TestCachedURLStore_NegativeCachingAndTTL(t *testing.T) {
 	}
 	if sets[1].key != "url:valid1" || sets[1].ttl != 24*time.Hour {
 		t.Fatalf("unexpected positive cache SET: %+v", sets[1])
+	}
+}
+
+func TestCachedURLStore_GetByLongURLReverseKey(t *testing.T) {
+	fakeRedis := newFakeRedisServer(t)
+	rdb := fakeRedis.Client()
+	defer rdb.Close()
+
+	primary := newStubPrimaryStore(0)
+	cached := store.NewCachedURLStore(primary, rdb, 24*time.Hour)
+	ctx := context.Background()
+
+	item := model.URL{ShortCode: "abc1234", LongURL: "https://example.com/landing"}
+	if err := cached.Create(ctx, item); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	primary.getCalls.Store(0)
+
+	// Reverse key was written by Create, so this must be served from Redis.
+	got, ok, err := cached.GetByLongURL(ctx, item.LongURL)
+	if err != nil || !ok || got.ShortCode != "abc1234" {
+		t.Fatalf("reverse-key hit = (%+v, %v, %v), want short code abc1234", got, ok, err)
+	}
+	if n := primary.getCalls.Load(); n != 0 {
+		t.Fatalf("Postgres GetByLongURL calls = %d on reverse-key hit, want 0", n)
+	}
+
+	// Unknown URL: Redis misses, falls back to Postgres, which also misses.
+	_, ok, err = cached.GetByLongURL(ctx, "https://example.com/unknown")
+	if err != nil || ok {
+		t.Fatalf("unknown URL = (ok=%v, err=%v), want (false, nil)", ok, err)
+	}
+	if n := primary.getCalls.Load(); n != 1 {
+		t.Fatalf("Postgres GetByLongURL calls = %d on fallback, want 1", n)
 	}
 }

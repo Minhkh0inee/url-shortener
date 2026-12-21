@@ -23,7 +23,8 @@ func NewPostgresURLStore(ctx context.Context, connString string) (*PostgresURLSt
 		return nil, err
 	}
 
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// shortcut: Neon compute cold start takes ~7s from this network, 15s covers it, lower if it wakes faster
+	pingCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	if err := pool.Ping(pingCtx); err != nil {
@@ -36,6 +37,31 @@ func NewPostgresURLStore(ctx context.Context, connString string) (*PostgresURLSt
 
 func (s *PostgresURLStore) Close() {
 	s.pool.Close()
+}
+
+func (s *PostgresURLStore) GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error) {
+	const q = `
+                  SELECT short_code, long_url, clicks, created_at
+                  FROM urls
+                  WHERE long_url = $1
+                  LIMIT 1
+          `
+
+	var item model.URL
+	err := s.pool.QueryRow(ctx, q, longURL).Scan(
+		&item.ShortCode,
+		&item.LongURL,
+		&item.Clicks,
+		&item.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.URL{}, false, nil
+		}
+		return model.URL{}, false, err
+	}
+
+	return item, true, nil
 }
 
 func (s *PostgresURLStore) Ping(ctx context.Context) error {

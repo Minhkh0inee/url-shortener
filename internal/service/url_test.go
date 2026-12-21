@@ -12,8 +12,10 @@ import (
 )
 
 type mockURLRepo struct {
-	createFn          func(ctx context.Context, item model.URL) error
-	getByCodeFn       func(ctx context.Context, code string) (model.URL, bool, error)
+	createFn       func(ctx context.Context, item model.URL) error
+	getByCodeFn    func(ctx context.Context, code string) (model.URL, bool, error)
+	getByLongURLFn func(ctx context.Context, code string) (model.URL, bool, error)
+
 	incrementClicksFn func(ctx context.Context, code string) (model.URL, bool, error)
 }
 
@@ -22,6 +24,13 @@ func (m *mockURLRepo) Create(ctx context.Context, item model.URL) error {
 		return m.createFn(ctx, item)
 	}
 	return nil
+}
+
+func (m *mockURLRepo) GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error) {
+	if m.getByLongURLFn != nil {
+		return m.getByLongURLFn(ctx, longURL)
+	}
+	return model.URL{}, false, nil
 }
 
 func (m *mockURLRepo) GetByCode(ctx context.Context, code string) (model.URL, bool, error) {
@@ -173,4 +182,25 @@ func TestGetStats(t *testing.T) {
 			t.Fatalf("expected 404 AppError, got %v", err)
 		}
 	})
+}
+
+func TestCreateShortURL_ReturnsExistingCode(t *testing.T) {
+	repo := &mockURLRepo{
+		getByLongURLFn: func(ctx context.Context, longURL string) (model.URL, bool, error) {
+			return model.URL{ShortCode: "abc1234", LongURL: longURL}, true, nil
+		},
+		createFn: func(ctx context.Context, item model.URL) error {
+			t.Errorf("Create called for an existing long URL")
+			return nil
+		},
+	}
+	svc := NewURLService(repo, "http://localhost:8080")
+
+	resp, err := svc.CreateShortURL(context.Background(), "https://example.com/landing")
+	if err != nil {
+		t.Fatalf("CreateShortURL: %v", err)
+	}
+	if resp.ShortCode != "abc1234" || resp.ShortURL != "http://localhost:8080/url/abc1234" {
+		t.Fatalf("got (%q, %q), want existing short code", resp.ShortCode, resp.ShortURL)
+	}
 }

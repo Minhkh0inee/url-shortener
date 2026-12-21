@@ -19,6 +19,7 @@ const base62Chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvw
 type URLRepository interface {
 	Create(ctx context.Context, item model.URL) error
 	GetByCode(ctx context.Context, code string) (model.URL, bool, error)
+	GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error)
 	IncrementClicks(ctx context.Context, code string) (model.URL, bool, error)
 }
 
@@ -47,6 +48,22 @@ func (s *URLService) CreateShortURL(ctx context.Context, rawURL string) (model.S
 			HTTPStatus: http.StatusBadRequest,
 			Err:        err,
 		}
+	}
+
+	existing, ok, err := s.repo.GetByLongURL(ctx, cleaned)
+	if err != nil {
+		return model.ShortenResponse{}, &apperror.AppError{
+			Code:       "INTERNAL_ERROR",
+			ClientMsg:  "internal server error",
+			HTTPStatus: http.StatusInternalServerError,
+			Err:        err,
+		}
+	}
+	if ok {
+		return model.ShortenResponse{
+			ShortCode: existing.ShortCode,
+			ShortURL:  fmt.Sprintf("%s/url/%s", s.baseURL, existing.ShortCode),
+		}, nil
 	}
 
 	if _, err := SafeGet(ctx, s.httpClient, cleaned, 1024); err != nil {
@@ -122,6 +139,33 @@ func (s *URLService) ResolveForRedirect(ctx context.Context, code string) (model
 		}
 	}
 	return item, nil
+}
+
+func (s *URLService) Get(ctx context.Context, longURL string) (model.URLStatsResponse, error) {
+	item, ok, err := s.repo.GetByLongURL(ctx, longURL)
+	if err != nil {
+		return model.URLStatsResponse{}, &apperror.AppError{
+			Code:       "INTERNAL_ERROR",
+			ClientMsg:  "internal server error",
+			HTTPStatus: http.StatusInternalServerError,
+			Err:        err,
+		}
+	}
+
+	if !ok {
+		return model.URLStatsResponse{}, &apperror.AppError{
+			Code:       "NOT_FOUND",
+			ClientMsg:  "short_code not found",
+			HTTPStatus: http.StatusNotFound,
+			Err:        apperror.ErrNotFound,
+		}
+	}
+
+	return model.URLStatsResponse{
+		ShortCode: item.ShortCode,
+		LongURL:   item.LongURL,
+	}, nil
+
 }
 
 func (s *URLService) GetStats(ctx context.Context, code string) (model.URLStatsResponse, error) {

@@ -13,6 +13,7 @@ import (
 
 type stubRepo struct {
 	getByCodeFn       func(ctx context.Context, code string) (model.URL, bool, error)
+	getByLongURLFn    func(ctx context.Context, longURL string) (model.URL, bool, error)
 	incrementClicksFn func(ctx context.Context, code string) (model.URL, bool, error)
 }
 
@@ -23,6 +24,13 @@ func (s *stubRepo) Create(ctx context.Context, item model.URL) error {
 func (s *stubRepo) GetByCode(ctx context.Context, code string) (model.URL, bool, error) {
 	if s.getByCodeFn != nil {
 		return s.getByCodeFn(ctx, code)
+	}
+	return model.URL{}, false, nil
+}
+
+func (s *stubRepo) GetByLongURL(ctx context.Context, longURL string) (model.URL, bool, error) {
+	if s.getByLongURLFn != nil {
+		return s.getByLongURLFn(ctx, longURL)
 	}
 	return model.URL{}, false, nil
 }

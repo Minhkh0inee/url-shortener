@@ -20,7 +20,8 @@ func NewRedisClient(ctx context.Context, redisUrl string) (*redis.Client, error)
 
 	rdb := redis.NewClient(opt)
 
-	pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	// shortcut: first Upstash connection can take 1-3s on cold start, 10s is safe, lower once measured
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	if err := rdb.Ping(pingCtx).Err(); err != nil {

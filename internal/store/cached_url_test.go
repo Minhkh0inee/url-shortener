@@ -17,6 +17,7 @@ import (
 	"time"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/model"
+	"url-shortener/internal/ratelimit"
 	"url-shortener/internal/routes"
 	"url-shortener/internal/service"
 	"url-shortener/internal/store"
@@ -291,7 +292,16 @@ func newTestRouter(primary service.URLRepository, rdb *redis.Client, ttl time.Du
 	svc := service.NewURLService(cached, "http://localhost:8080")
 	urlHandler := handler.NewURLHandler(svc)
 	healthHandler := handler.NewHealthHandler(nil)
-	return routes.NewRouter(urlHandler, healthHandler)
+	createLimiter := ratelimit.NewRedisFixedWindow(
+		rdb,
+		20,
+		time.Minute,
+		200*time.Millisecond,
+	)
+	return routes.NewRouter(urlHandler, healthHandler, routes.Config{
+		CreateLimiter: createLimiter,
+		TrustProxy:    false,
+	})
 }
 
 func TestCachedURLStore_CacheMissThenHit(t *testing.T) {

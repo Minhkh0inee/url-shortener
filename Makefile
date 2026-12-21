@@ -1,4 +1,4 @@
-.PHONY: help run build test test-cover tidy add up down web-dev web-build
+.PHONY: help run build test test-cover tidy add up down web-dev web-build run-fe
 
 APP_NAME := url-shortener
 CMD_PATH := ./cmd
@@ -20,6 +20,7 @@ help:
 	@echo "  make tidy             Đồng bộ và dọn dẹp go.mod / go.sum"
 	@echo "  make up               Bật DB & Redis bằng Docker Compose"
 	@echo "  make down             Tắt DB & Redis"
+	@echo "  make run-fe           Chạy frontend dev server (Vite)"
 
 run:
 	go run $(CMD_PATH)
@@ -57,3 +58,5 @@ web-dev:
 
 web-build:
 	npm --prefix frontend run build
+
+run-fe: web-dev

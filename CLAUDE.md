@@ -19,7 +19,7 @@ Frontend (`frontend/`, Vite + React + TS):
 - `make web-build` or `npm --prefix frontend run build` — typecheck (`tsc -b`) + build
 - `npm --prefix frontend run lint` — ESLint
 
-Required env vars (see `.env`, loaded automatically by the Makefile): `DATABASE_URL`, `REDIS_URL`, `BASE_URL` (optional, defaults to `http://localhost:8080`), `PORT` (optional, defaults to `8080`). `config.Load()` fails fast if `DATABASE_URL` or `REDIS_URL` is missing.
+Required env vars (see `.env`, loaded automatically by the Makefile): `DATABASE_URL`, `REDIS_URL`, `BASE_URL` (optional, defaults to `http://localhost:8080`), `PORT` (optional, defaults to `8080`), `TRUST_PROXY` (optional, `true` on Railway). `config.Load()` fails fast if `DATABASE_URL` or `REDIS_URL` is missing.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ Standard layered Go service: `cmd/main.go` wires everything (Postgres pool → R
 
 - **`internal/logger`** — `RequestIDMiddleware` (outermost, generates/propagates `X-Request-Id`) wraps `LoggingMiddleware` (access logging + panic recovery via deferred status check) in `main.go`. Both read/write the request ID via context, and `apperrors.WriteError` pulls it from context too, so request IDs correlate access logs, error logs, and client-visible error responses.
 
-- **`internal/middleware` + `internal/ratelimit`** — `RateLimit` is a generic `func(ratelimit.Limiter, prefix, trustProxy) Middleware`; only `POST /url` has it applied (20 req/min per IP, fixed window via a Lua script in Redis, fails open on Redis errors). `trustProxy` controls whether `CF-Connecting-IP`/`X-Forwarded-For` are trusted for client IP — currently `false` in `main.go`, so update it there if the app moves behind a trusted reverse proxy.
+- **`internal/middleware` + `internal/ratelimit`** — `RateLimit` is a generic `func(ratelimit.Limiter, prefix, trustProxy) Middleware`; only `POST /url` has it applied (20 req/min per IP, fixed window via a Lua script in Redis, fails open on Redis errors). `trustProxy` (env `TRUST_PROXY=true`, default off) takes the client IP from `X-Real-IP`, which Railway's edge sets. Enable it only behind a proxy that overwrites that header.
 
 - **`internal/routes`** — single `http.ServeMux` using Go 1.22+ method+path patterns (`"POST /url"`, `"GET /url/{short_code}"`, etc.). This is the one place that knows the full route table; check it before assuming middleware applies to an endpoint.
 

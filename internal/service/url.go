@@ -141,33 +141,6 @@ func (s *URLService) ResolveForRedirect(ctx context.Context, code string) (model
 	return item, nil
 }
 
-func (s *URLService) Get(ctx context.Context, longURL string) (model.URLStatsResponse, error) {
-	item, ok, err := s.repo.GetByLongURL(ctx, longURL)
-	if err != nil {
-		return model.URLStatsResponse{}, &apperror.AppError{
-			Code:       "INTERNAL_ERROR",
-			ClientMsg:  "internal server error",
-			HTTPStatus: http.StatusInternalServerError,
-			Err:        err,
-		}
-	}
-
-	if !ok {
-		return model.URLStatsResponse{}, &apperror.AppError{
-			Code:       "NOT_FOUND",
-			ClientMsg:  "short_code not found",
-			HTTPStatus: http.StatusNotFound,
-			Err:        apperror.ErrNotFound,
-		}
-	}
-
-	return model.URLStatsResponse{
-		ShortCode: item.ShortCode,
-		LongURL:   item.LongURL,
-	}, nil
-
-}
-
 func (s *URLService) GetStats(ctx context.Context, code string) (model.URLStatsResponse, error) {
 	item, ok, err := s.repo.GetByCode(ctx, code)
 	if err != nil {

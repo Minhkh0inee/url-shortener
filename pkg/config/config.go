@@ -10,6 +10,7 @@ type Config struct {
 	DatabaseURL     string
 	BaseURL         string
 	UpstashRedisURL string
+	TrustProxy      bool
 }
 
 func Load() (Config, error) {
@@ -18,6 +19,7 @@ func Load() (Config, error) {
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		BaseURL:         getEnv("BASE_URL", "http://localhost:8080"),
 		UpstashRedisURL: os.Getenv("REDIS_URL"),
+		TrustProxy:      os.Getenv("TRUST_PROXY") == "true",
 	}
 
 	if cfg.DatabaseURL == "" {

@@ -54,15 +54,10 @@ func RateLimit(limiter ratelimit.Limiter, prefix string, trustProxy bool) func(h
 }
 
 func clientIP(r *http.Request, trustProxy bool) string {
+	// Railway's edge sets X-Real-IP; X-Forwarded-For can be spoofed by the caller.
 	if trustProxy {
-		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-			return cfIP
-		}
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if first != "" {
-				return first
-			}
+		if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
+			return ip
 		}
 	}
 

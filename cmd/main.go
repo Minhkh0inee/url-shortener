@@ -54,7 +54,7 @@ func main() {
 	)
 	mux := routes.NewRouter(urlHandler, healthHandler, routes.Config{
 		CreateLimiter: createLimiter,
-		TrustProxy:    false,
+		TrustProxy:    cfg.TrustProxy,
 	})
 
 	addr := ":" + cfg.Port

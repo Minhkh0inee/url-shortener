@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -20,15 +21,20 @@ func NewRedisClient(ctx context.Context, redisUrl string) (*redis.Client, error)
 
 	rdb := redis.NewClient(opt)
 
-	// shortcut: first Upstash connection can take 1-3s on cold start, 10s is safe, lower once measured
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	const attempts = 3
+	for i := 1; ; i++ {
+		pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = rdb.Ping(pingCtx).Err()
+		cancel()
 
-	if err := rdb.Ping(pingCtx).Err(); err != nil {
-		_ = rdb.Close()
-		return nil, fmt.Errorf("Ping Redis: %w", err)
+		if err == nil {
+			return rdb, nil
+		}
+		if i == attempts {
+			_ = rdb.Close()
+			return nil, fmt.Errorf("ping redis after %d attempts: %w", attempts, err)
+		}
+		slog.Warn("redis ping failed, retrying", "attempt", i, "error", err)
+		time.Sleep(2 * time.Second)
 	}
-
-	return rdb, nil
-
 }
